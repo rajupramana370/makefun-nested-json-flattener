@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
 
 const inputDir = process.env.MAKEFUN_INPUT_DIR || "/input";
 const outputDir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
@@ -20,31 +20,33 @@ function quote(field) {
   return '"' + field.replace(/"/g, '""') + '"';
 }
 
-function walk(object, prefix, flat) {
+function walk(object, prefix, names, values) {
   for (const key in object) {
     const value = object[key];
     const name = prefix === "" ? key : prefix + "." + key;
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-      walk(value, name, flat);
+      walk(value, name, names, values);
     } else {
       columnSet[name] = 1;
+      names.push(name);
       if (value === null) {
-        flat[name] = "";
+        values.push("");
       } else if (typeof value === "string") {
-        flat[name] = quote(value);
+        values.push(quote(value));
       } else if (typeof value === "object") {
-        flat[name] = quote(JSON.stringify(value));
+        values.push(quote(JSON.stringify(value)));
       } else {
-        flat[name] = String(value);
+        values.push(String(value));
       }
     }
   }
 }
 
 for (let i = 0; i < rows.length; i++) {
-  const flat = Object.create(null);
-  walk(rows[i], "", flat);
-  flatRows.push(flat);
+  const names = [];
+  const values = [];
+  walk(rows[i], "", names, values);
+  flatRows.push(names, values);
 }
 
 const columns = Object.keys(columnSet).sort();
@@ -53,16 +55,17 @@ for (let i = 0; i < columns.length; i++) {
   columnIndex[columns[i]] = i;
 }
 
-const parts = [columns.map(quote).join(",") + "\n"];
-const cells = new Array(columns.length);
-for (let i = 0; i < flatRows.length; i++) {
-  cells.fill("");
-  const flat = flatRows[i];
-  for (const name in flat) {
-    cells[columnIndex[name]] = flat[name];
-  }
-  parts.push(cells.join(",") + "\n");
-}
-
 const outputName = inputName.slice(0, -3) + ".out";
-writeFileSync(outputDir + "/" + outputName, parts.join(""));
+const fd = openSync(outputDir + "/" + outputName, "w");
+writeSync(fd, columns.map(quote).join(",") + "\n");
+const cells = new Array(columns.length);
+for (let i = 0; i < flatRows.length; i += 2) {
+  cells.fill("");
+  const names = flatRows[i];
+  const values = flatRows[i + 1];
+  for (let j = 0; j < names.length; j++) {
+    cells[columnIndex[names[j]]] = values[j];
+  }
+  writeSync(fd, cells.join(",") + "\n");
+}
+closeSync(fd);
